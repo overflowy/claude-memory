@@ -374,6 +374,45 @@ func (s *Store) DeleteMemory(id, file string) error {
 	return s.updateIndex(dir, func(raw string) string { return indexRemove(raw, file) })
 }
 
+// DeleteAllMemories moves every memory of a project to the trash, and
+// MEMORY.md after them, and returns how many memories went. Other files in
+// the directory stay.
+func (s *Store) DeleteAllMemories(id string) (int, error) {
+	dir, err := s.memoryDir(id)
+	if err != nil {
+		return 0, err
+	}
+	if s.Trash == nil {
+		return 0, errors.New("no trash to delete to")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, e := range entries {
+		if e.IsDir() || checkFile(e.Name()) != nil {
+			continue
+		}
+		if err := s.Trash(filepath.Join(dir, e.Name())); err != nil {
+			return n, err
+		}
+		n++
+	}
+	index := filepath.Join(dir, IndexFile)
+	if _, err := os.Stat(index); err == nil {
+		if err := s.Trash(index); err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
 // TransferMemory copies a memory to another project, or moves it when move
 // is set, along with its MEMORY.md line.
 func (s *Store) TransferMemory(id, file, toID string, move bool) (Memory, error) {

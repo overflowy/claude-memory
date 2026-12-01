@@ -190,6 +190,17 @@ export function App() {
         if (a.action === "rename") return startRename(m);
         return deleteMemory(a.projectId, m);
       }
+      case "delete-all": {
+        const count = projectList.find((p) => p.id === a.projectId)?.memoryCount ?? 0;
+        if (!(await Memories.deleteAll(a.projectId))) return;
+        // The shown memory, or MEMORY.md, is in the Trash now, edits and all.
+        if (a.projectId === projectId) {
+          if (hits || tab !== "instructions") guards.get()?.discard();
+          setFile(null);
+        }
+        toast(count ? "Moved " + count + " " + plural(count, "memory", "memories") + " to the Trash" : "Moved MEMORY.md to the Trash");
+        return refresh();
+      }
       case "pin":
         return setPins((ps) => (ps.includes(a.projectId) ? ps : [...ps, a.projectId]));
       case "unpin":

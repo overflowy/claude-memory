@@ -102,6 +102,43 @@ func (m *Memories) Delete(ctx context.Context, id, file string) (bool, error) {
 	return true, nil
 }
 
+// DeleteAll moves every memory of a project, and its MEMORY.md, to the
+// Trash, once the user confirms. It reports whether they did.
+func (m *Memories) DeleteAll(ctx context.Context, id string) (bool, error) {
+	p, err := m.store.Project(id)
+	if err != nil {
+		return false, err
+	}
+	detail := "MEMORY.md goes to the Trash, where you can put it back."
+	if p.MemoryCount > 0 {
+		detail = fmt.Sprintf("%d %s and MEMORY.md go to the Trash, where you can put them back.", p.MemoryCount, plural(p.MemoryCount, "memory", "memories"))
+	}
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Parent:             mygo.CallerWindow(ctx),
+		Type:               mygo.MessageWarning,
+		Message:            fmt.Sprintf("Move all memories of “%s” to the Trash?", p.Name),
+		Detail:             detail,
+		Buttons:            []string{"Move to Trash", "Cancel"},
+		DefaultButton:      0,
+		CancelButton:       1,
+		DestructiveButtons: []int{0},
+	})
+	if err != nil || res.Button != 0 {
+		return false, err
+	}
+	if _, err := m.store.DeleteAllMemories(id); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
 // Transfer copies a memory to another project, or moves it.
 func (m *Memories) Transfer(id, file, toID string, move bool) (memstore.Memory, error) {
 	return m.store.TransferMemory(id, file, toID, move)
@@ -358,6 +395,10 @@ func (m *Memories) ShowProjectMenu(ctx context.Context, id string, pinned bool, 
 		mygo.Separator(),
 		{Label: "Copy Project Path", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.Clipboard.WriteText(p.Path) }},
 		{Label: "Copy Memory Folder Path", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.Clipboard.WriteText(p.MemoryDir) }},
+		mygo.Separator(),
+		{Label: "Move All Memories to Trash…", Disabled: p.MemoryCount == 0 && !p.HasIndex, Click: func(*mygo.MenuItem, *mygo.Window) {
+			_ = Action.Emit(win, MenuAction{Action: "delete-all", ProjectID: id})
+		}},
 	})
 	popup(menu, win, at)
 	return nil

@@ -17,7 +17,7 @@ It is a [MyGo](https://github.com/egoist/mygo) app. The backend is Go, the windo
 - Checks each project and fixes what it can in one click. It catches index lines that point to missing files, memories missing from the index, duplicate lines, an index past the load limit, frontmatter that is not valid YAML, missing fields, unknown types and names that differ from file names. `[[links]]` to memories that don't exist yet are listed so you can write them.
 - Searches every memory in every project. The sidebar shows how many hits each project has.
 - Renames a memory. The file, its frontmatter name, its index line and every `[[link]]` to it change together.
-- Creates, copies and moves memories between projects. Deleting moves the file to the Trash and removes its index line.
+- Creates, copies and moves memories between projects. Deleting moves the file to the Trash and removes its index line. A project's context menu can move all its memories, and its MEMORY.md, to the Trash at once.
 - Follows changes on disk. When a running Claude session writes a memory, the list updates within a second. If you are editing that memory, a banner offers the disk version, and saving over it asks first.
 
 ## How it treats your files

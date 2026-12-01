@@ -421,6 +421,39 @@ func TestDeleteMemory(t *testing.T) {
 	}
 }
 
+func TestDeleteAllMemories(t *testing.T) {
+	s, id, mem := newTestStore(t)
+	put(t, filepath.Join(mem, "a.md"), "---\nname: a\n---\n")
+	put(t, filepath.Join(mem, "b.md"), "not even frontmatter\n")
+	put(t, filepath.Join(mem, IndexFile), "- [A](a.md) — x\n")
+	put(t, filepath.Join(mem, "notes.txt"), "keep me\n")
+	put(t, filepath.Join(mem, "sub", "c.md"), "keep me too\n")
+	if _, err := s.DeleteAllMemories(id); err == nil {
+		t.Error("deleting without a trash should fail")
+	}
+	var trashed []string
+	s.Trash = func(p string) error { trashed = append(trashed, filepath.Base(p)); return os.Remove(p) }
+	n, err := s.DeleteAllMemories(id)
+	if err != nil || n != 2 {
+		t.Fatalf("DeleteAllMemories = %d, %v; want 2", n, err)
+	}
+	if !slices.Equal(trashed, []string{"a.md", "b.md", IndexFile}) {
+		t.Errorf("trashed: %v", trashed)
+	}
+	left, _ := os.ReadDir(mem)
+	var names []string
+	for _, e := range left {
+		names = append(names, e.Name())
+	}
+	if !slices.Equal(names, []string{"notes.txt", "sub"}) {
+		t.Errorf("left: %v", names)
+	}
+	d, _ := s.Detail(id)
+	if d.Project.MemoryCount != 0 || d.Project.HasIndex {
+		t.Errorf("after: %d memories, index %v", d.Project.MemoryCount, d.Project.HasIndex)
+	}
+}
+
 func TestTransferMemory(t *testing.T) {
 	s, id, mem := newTestStore(t)
 	put(t, filepath.Join(mem, "a.md"), "---\nname: a\ndescription: d\n---\nbody\n")

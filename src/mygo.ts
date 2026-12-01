@@ -229,6 +229,11 @@ export const Memories = {
    */
   delete: bind<[string, string], boolean>("Memories.Delete", (id: string, file: string) => [id, file]),
   /**
+   * DeleteAll moves every memory of a project, and its MEMORY.md, to the
+   * Trash, once the user confirms. It reports whether they did.
+   */
+  deleteAll: bind<[string], boolean>("Memories.DeleteAll", (id: string) => [id]),
+  /**
    * FinishClose closes the window, or quits, once the page saved what a
    * close was waiting for.
    */
