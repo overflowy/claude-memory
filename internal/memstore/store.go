@@ -81,10 +81,12 @@ type Project struct {
 	// to an existing directory, so Path is a guess.
 	PathKnown bool `json:"pathKnown"`
 	// MemoryDir is the directory of the project's memories.
-	MemoryDir   string     `json:"memoryDir"`
-	MemoryCount int        `json:"memoryCount"`
-	HasIndex    bool       `json:"hasIndex"`
-	Index       IndexStats `json:"index"`
+	MemoryDir   string `json:"memoryDir"`
+	MemoryCount int    `json:"memoryCount"`
+	// HasIndex is whether MEMORY.md has any text. An empty one counts as
+	// none: it gives Claude nothing to read.
+	HasIndex bool       `json:"hasIndex"`
+	Index    IndexStats `json:"index"`
 	// Modified is when a memory or the index last changed.
 	Modified *time.Time `json:"modified"`
 	// LastSession is when a session of the project last wrote its log.
@@ -329,7 +331,7 @@ func (s *Store) scan(p Project) (ProjectDetail, error) {
 	}
 	slices.SortFunc(d.Memories, func(a, b Memory) int { return strings.Compare(a.File, b.File) })
 	d.Project.MemoryCount = len(d.Memories)
-	d.Project.HasIndex = d.Index.Exists
+	d.Project.HasIndex = strings.TrimSpace(d.Index.Raw) != ""
 	d.Project.Index = d.Index.Stats
 	if !latest.IsZero() {
 		d.Project.Modified = &latest

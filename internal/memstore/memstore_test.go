@@ -534,6 +534,22 @@ func TestFixAllAfterLinesMove(t *testing.T) {
 	}
 }
 
+// A project whose MEMORY.md is empty, or only blank lines, has no index;
+// the sidebar lists it with the projects without memories.
+func TestHasIndexNeedsText(t *testing.T) {
+	s, id, mem := newTestStore(t)
+	for raw, want := range map[string]bool{"": false, "\n \n": false, "- [A](a.md) — a\n": true} {
+		put(t, filepath.Join(mem, IndexFile), raw)
+		d, err := s.Detail(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Project.HasIndex != want {
+			t.Errorf("MEMORY.md %q: HasIndex = %v, want %v", raw, d.Project.HasIndex, want)
+		}
+	}
+}
+
 func TestSaveIndexConflict(t *testing.T) {
 	s, id, mem := newTestStore(t)
 	put(t, filepath.Join(mem, IndexFile), "- [A](a.md)\n")
