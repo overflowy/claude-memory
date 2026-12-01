@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -273,10 +272,9 @@ type MenuAnchor struct {
 // popup shows menu at the anchor, or at the mouse when there is none.
 func popup(menu *mygo.Menu, win *mygo.Window, at *MenuAnchor) {
 	if at != nil && win != nil {
-		// PopupAt takes the window's points, which a zoomed page's CSS
-		// pixels are not.
-		z := win.Page().ZoomFactor()
-		menu.PopupAt(win, int(math.Round(float64(at.X)*z)), int(math.Round(float64(at.Y)*z)))
+		// The page is never zoomed, so its CSS pixels are the window's
+		// points that PopupAt takes.
+		menu.PopupAt(win, at.X, at.Y)
 		return
 	}
 	menu.Popup(win)

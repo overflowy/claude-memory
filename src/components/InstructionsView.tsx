@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Memories, type InstructionFile, type TextFile } from "../mygo";
 import { bus, guards, type Guard } from "../lib/bus";
+import { usePreviewMode } from "../lib/preview";
 import { toast } from "../lib/toast";
 import { cx, errorMessage, formatBytes, isConflict, relativeTime } from "../lib/util";
 import { CodeEditor } from "./CodeEditor";
 import { Icon } from "./Icon";
+import { Markdown, type LinkTarget } from "./Markdown";
+import { ModeToggle } from "./ModeToggle";
 import { Pending } from "./Pending";
 
 const SCOPE: Record<string, { label: string; hint: string }> = {
@@ -24,15 +27,30 @@ export function InstructionsView({ projectId, projectPath }: { projectId: string
   const [docKey, setDocKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const dirty = !!doc && text !== doc.content;
+  const shown = useRef({ path, version: doc?.version, dirty });
+  shown.current = { path, version: doc?.version, dirty };
+  const bodyHost = useRef<HTMLDivElement>(null);
+  const [preview, setPreview] = usePreviewMode("instructionsPreview", bodyHost);
 
   const loadList = useCallback(async () => {
     try {
       const fs = await Memories.instructions(projectId);
-      setFiles(fs);
-      setPath((p) => p ?? fs.find((f) => f.exists)?.path ?? fs[0]?.path ?? null);
+      const open = shown.current.path;
+      const gone = !!open && !fs.some((f) => f.path === open);
+      // A file deleted on disk while it has unsaved edits stays open, as
+      // one that saving creates again. Otherwise the first file opens.
+      const keep = gone && shown.current.dirty;
+      setFiles((prev) => {
+        const lost = keep ? prev?.find((f) => f.path === open) : undefined;
+        return lost ? [...fs, { ...lost, exists: false, size: 0 }] : fs;
+      });
+      const first = fs.find((f) => f.exists)?.path ?? fs[0]?.path ?? null;
+      setPath((p) => (!p || (p === open && gone && !keep) ? first : p));
+      return fs;
     } catch (err) {
       toast(errorMessage(err), "error");
       setFiles([]);
+      return null;
     }
   }, [projectId]);
   useEffect(() => void loadList(), [loadList]);
@@ -109,6 +127,41 @@ export function InstructionsView({ projectId, projectPath }: { projectId: string
     return () => offs.forEach((o) => o());
   }, [save, revert]);
 
+  // Refresh rereads the list, and the open file unless it has unsaved
+  // edits, which saving checks against the disk anyway.
+  useEffect(
+    () =>
+      bus.on("refresh", async () => {
+        const p = shown.current.path;
+        const fs = await loadList();
+        // A file that is gone opens another one through the path instead.
+        if (!p || !fs?.some((f) => f.path === p) || shown.current.path !== p || shown.current.dirty) return;
+        try {
+          const d = await Memories.readInstruction(projectId, p);
+          if (shown.current.path !== p || shown.current.dirty || d.version === shown.current.version) return;
+          setDoc(d);
+          setText(d.content);
+          setDocKey((k) => k + 1);
+        } catch (err) {
+          toast(errorMessage(err), "error");
+        }
+      }),
+    [loadList, projectId],
+  );
+
+  // A relative link opens the instructions file it points to, if it is one.
+  const resolveHref = (href: string): LinkTarget | null => {
+    if (!path) return null;
+    let target: string;
+    try {
+      target = decodeURIComponent(new URL(href, "file://" + encodeURI(path)).pathname);
+    } catch {
+      return null;
+    }
+    const f = files?.find((x) => x.path === target);
+    return f ? { title: "Open " + f.displayPath, open: () => void choose(f.path) } : { title: target };
+  };
+
   const choose = async (p: string) => {
     if (p === path) return;
     const g = guards.get();
@@ -162,6 +215,7 @@ export function InstructionsView({ projectId, projectPath }: { projectId: string
                 </p>
               </div>
               <div className="editor-actions">
+                <ModeToggle preview={preview} onChange={setPreview} />
                 <button className="icon-btn" onClick={() => void Memories.revealInstruction(projectId, current.path)} title="Reveal in Finder">
                   <Icon name="folder" />
                 </button>
@@ -172,8 +226,16 @@ export function InstructionsView({ projectId, projectPath }: { projectId: string
                 )}
               </div>
             </div>
-            <div className="body-wrap">
-              <CodeEditor docKey={current.path + ":" + docKey} value={text} onChange={setText} readOnly={current.readOnly} placeholder={"# " + current.label + "\n\nInstructions Claude reads at the start of every session."} ariaLabel={current.label} />
+            <div className="body-wrap" ref={bodyHost}>
+              {/* The editor stays while the preview shows, keeping its cursor and undo history. */}
+              <div className="body-layer" hidden={preview}>
+                <CodeEditor docKey={current.path + ":" + docKey} value={text} onChange={setText} readOnly={current.readOnly} placeholder={"# " + current.label + "\n\nInstructions Claude reads at the start of every session."} ariaLabel={current.label} />
+              </div>
+              {preview && (
+                <div className="body-preview">
+                  {text.trim() ? <Markdown source={text} resolveHref={resolveHref} /> : <p className="preview-empty">{current.exists ? current.label + " is empty." : current.label + " doesn’t exist yet."}</p>}
+                </div>
+              )}
             </div>
           </>
         ) : (

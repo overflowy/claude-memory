@@ -270,6 +270,7 @@ export function App() {
             searchRef.current?.select();
             return;
           case "refresh":
+            bus.emit("refresh"); // for views that load their own files
             void refresh().then(() => toast("Refreshed"));
             return;
           case "toggle-empty":
@@ -436,7 +437,7 @@ export function App() {
                 {editorPane()}
               </div>
             ) : tab === "index" ? (
-              detail && <IndexView key={projectId} detail={detail} onOpen={(f) => void selectFile(f)} onSaved={refresh} reveal={indexLine} />
+              detail && <IndexView key={projectId} detail={detail} onOpen={(f) => void selectFile(f)} onOpenLink={(n) => void openLink(n)} onSaved={refresh} reveal={indexLine} />
             ) : tab === "instructions" ? (
               <InstructionsView key={projectId} projectId={project.id} projectPath={project.pathKnown ? project.path : null} />
             ) : (

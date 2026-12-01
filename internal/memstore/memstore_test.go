@@ -632,6 +632,54 @@ func TestInstructions(t *testing.T) {
 	}
 }
 
+// A rules file deleted on disk while it was open can be saved again, but
+// only inside a rules folder and not through a symbolic link.
+func TestInstructionsMissingRule(t *testing.T) {
+	s, _, _ := newTestStore(t)
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	id := Slug(root)
+	os.MkdirAll(filepath.Join(s.ProjectsDir(), id), 0o755)
+	rule := filepath.Join(root, ".claude", "rules", "go", "style.md")
+	put(t, rule, "rule")
+	tf, err := s.ReadInstruction(id, rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.RemoveAll(filepath.Join(root, ".claude", "rules"))
+
+	if _, err := s.SaveInstruction(id, rule, "edited", tf.Version, false); !errors.Is(err, ErrConflict) {
+		t.Errorf("save over a deleted rule: want conflict, got %v", err)
+	}
+	if _, err := s.SaveInstruction(id, rule, "edited", tf.Version, true); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, rule) != "edited" {
+		t.Error("rule not written again")
+	}
+	userRule := filepath.Join(s.ConfigDir, "rules", "gone.md")
+	if f, err := s.instruction(id, userRule); err != nil || f.Scope != ScopeUserRules || f.Label != "rules/gone.md" || f.Exists {
+		t.Errorf("missing user rule: %+v %v", f, err)
+	}
+
+	outside := t.TempDir()
+	os.Symlink(outside, filepath.Join(root, ".claude", "rules", "link"))
+	for _, p := range []string{
+		filepath.Join(root, ".claude", "rules", "link", "x.md"),
+		filepath.Join(root, ".claude", "rules", "x.txt"),
+		filepath.Join(root, ".claude", "rules"),
+		filepath.Join(root, ".claude", "rules", "..", "x.md"),
+		filepath.Join(root, ".claude", "x.md"),
+		filepath.Join(root, ".claude", "rules-x", "x.md"),
+	} {
+		if _, err := s.SaveInstruction(id, p, "x", "", true); err == nil {
+			t.Errorf("wrote %s", p)
+		}
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) > 0 {
+		t.Error("wrote through the link")
+	}
+}
+
 func TestCustomDirectory(t *testing.T) {
 	s, _, _ := newTestStore(t)
 	custom := t.TempDir()

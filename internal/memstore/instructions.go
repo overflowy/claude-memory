@@ -117,7 +117,54 @@ func (s *Store) instruction(id, path string) (InstructionFile, error) {
 			return f, nil
 		}
 	}
+	if f, ok := s.missingRule(id, path); ok {
+		return f, nil
+	}
 	return InstructionFile{}, fmt.Errorf("not an instructions file of this project: %s", path)
+}
+
+// missingRule finds path among the rules files a project could have: a
+// missing .md file in the project's or the user's rules folder, as one
+// deleted on disk while the app had unsaved edits to it. Saving writes it
+// again. Folders between the rules folder and the file can't be symbolic
+// links, which listing the rules does not follow either.
+func (s *Store) missingRule(id, path string) (InstructionFile, bool) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || !strings.HasSuffix(path, ".md") {
+		return InstructionFile{}, false
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		return InstructionFile{}, false
+	}
+	type place struct {
+		scope InstructionScope
+		base  string // labels are relative to it
+		dir   string
+	}
+	places := []place{{ScopeUserRules, s.ConfigDir, filepath.Join(s.ConfigDir, "rules")}}
+	if id != "" && id != CustomProjectID {
+		if p, err := s.Project(id); err == nil && p.PathKnown {
+			places = append(places, place{ScopeProjectRules, p.Path, filepath.Join(p.Path, ".claude", "rules")})
+		}
+	}
+	for _, pl := range places {
+		rel, err := filepath.Rel(pl.dir, path)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		linked := false
+		for d := filepath.Dir(path); d != pl.dir; d = filepath.Dir(d) {
+			if st, err := os.Lstat(d); err == nil && st.Mode()&fs.ModeSymlink != 0 {
+				linked = true
+				break
+			}
+		}
+		if linked {
+			continue
+		}
+		label, _ := filepath.Rel(pl.base, path)
+		return InstructionFile{Scope: pl.scope, Label: label, Path: path, DisplayPath: s.tilde(path)}, true
+	}
+	return InstructionFile{}, false
 }
 
 // ReadInstruction reads an instructions file of a project.

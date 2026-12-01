@@ -144,6 +144,35 @@ button {
   outline-offset: 1px;
 }
 
+/* Rows in lists with a selection draw their highlight on a layer inset
+   1px from the top and bottom. Rows stay contiguous for the pointer, and
+   a hovered row's highlight keeps a 2px gap from the selected one. */
+.project-row,
+.file-row,
+.memory-row {
+  position: relative;
+  isolation: isolate;
+}
+.project-row::before,
+.file-row::before,
+.memory-row::after {
+  content: "";
+  position: absolute;
+  inset: 1px 0;
+  z-index: -1;
+  border-radius: inherit;
+}
+/* The focus ring follows the highlight, not the taller row. */
+.project-row:focus-visible,
+.file-row:focus-visible {
+  outline: none;
+}
+.project-row:focus-visible::before,
+.file-row:focus-visible::before {
+  outline: 2.5px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 1px;
+}
+
 .drag {
   --app-region: drag;
 }
@@ -323,19 +352,23 @@ button {
   text-align: left;
   color: var(--fg);
 }
-.project-row:hover {
+.project-row:hover::before {
   background: var(--fill);
 }
-.project-row.selected {
+.project-row.selected::before {
   background: var(--fill-strong);
 }
 .sidebar:focus-within .project-row.selected {
-  background: var(--accent);
   color: white;
 }
+.sidebar:focus-within .project-row.selected::before {
+  background: var(--accent);
+}
 :root[data-mygo-window-inactive] .project-row.selected {
-  background: var(--row-selected-inactive) !important;
   color: var(--fg) !important;
+}
+:root[data-mygo-window-inactive] .project-row.selected::before {
+  background: var(--row-selected-inactive) !important;
 }
 .project-icon {
   color: var(--accent);
@@ -770,15 +803,14 @@ button {
   padding: 0;
 }
 .memory-row {
-  padding: 8px 10px 9px;
+  padding: 8.5px 10px 9.5px;
   border-radius: 7px;
-  margin-bottom: 1px;
-  position: relative;
 }
+/* The divider sits on the boundary, in the gap between highlights. */
 .memory-row + .memory-row::before {
   content: "";
   position: absolute;
-  top: -1px;
+  top: -0.25px;
   left: 28px;
   right: 10px;
   border-top: 0.5px solid var(--hairline);
@@ -787,20 +819,25 @@ button {
 .memory-row.selected + .memory-row::before {
   display: none;
 }
-.memory-row:hover:not(.selected) {
+.memory-row:hover:not(.selected)::after {
   background: var(--fill);
 }
-.memory-row.selected {
+.memory-row.selected::after {
   background: var(--row-selected-inactive);
 }
 .memory-list:focus .memory-row.selected,
 .memory-list:focus-within .memory-row.selected {
-  background: var(--accent);
   color: white;
 }
+.memory-list:focus .memory-row.selected::after,
+.memory-list:focus-within .memory-row.selected::after {
+  background: var(--accent);
+}
 :root[data-mygo-window-inactive] .memory-row.selected {
-  background: var(--row-selected-inactive) !important;
   color: var(--fg) !important;
+}
+:root[data-mygo-window-inactive] .memory-row.selected::after {
+  background: var(--row-selected-inactive) !important;
 }
 .memory-row-top {
   display: flex;
@@ -1174,6 +1211,13 @@ mark {
   overflow-y: auto;
   padding: 14px 24px 48px;
 }
+.preview-empty {
+  margin: 0;
+  font-family: var(--font-text);
+  font-size: var(--editor-size);
+  line-height: 1.62;
+  color: var(--fg-faint);
+}
 /* Under the fixed fields, only the body scrolls. */
 .memory-body {
   flex: 1;
@@ -1351,6 +1395,22 @@ mark {
   background: var(--warning-bg);
   color: var(--warning);
 }
+/* A relative link to a file that doesn't exist, as an index line can be. */
+.markdown a.missing:not(.wikilink) {
+  color: var(--danger);
+  text-decoration: underline wavy;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+}
+/* A relative link the app can't open: text, with a dotted underline to
+   show it is a link in the file. */
+.markdown a.inert,
+.markdown a.inert:hover {
+  color: inherit;
+  text-decoration: underline dotted var(--fg-faint);
+  text-underline-offset: 3px;
+  cursor: auto;
+}
 .markdown table {
   border-collapse: collapse;
   font-size: 0.93em;
@@ -1488,7 +1548,7 @@ mark {
   font-size: 12.5px;
 }
 .entry-row:hover:not(:disabled),
-.file-row:hover {
+.file-row:hover::before {
   background: var(--fill);
 }
 .entry-line {
@@ -1520,7 +1580,7 @@ mark {
 .file-row .icon {
   color: var(--fg-muted);
 }
-.file-row.selected {
+.file-row.selected::before {
   background: var(--fill-strong);
 }
 .file-row.missing .file-label {
@@ -1579,8 +1639,14 @@ mark {
 .health-status {
   flex: 1;
   display: flex;
-  gap: 12px;
-  align-items: flex-start;
+  gap: 10px;
+  align-items: center;
+}
+/* Centered on the heading and subtitle together. The boxes' center sits
+   above the middle of their ink (cap tops to the subtitle's baseline),
+   so the icon moves down to meet it. */
+.health-status > .icon {
+  translate: 0 1.5px;
 }
 .health-status h2 {
   margin: 0;

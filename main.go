@@ -90,10 +90,6 @@ func appMenu(win *mygo.Window) *mygo.Menu {
 		{Label: "Sort Memories By", Submenu: sortItems(func() *mygo.Window { return win }, "recent", true)},
 		{Label: "Appearance", Submenu: appearanceItems(true)},
 		mygo.Separator(),
-		{Role: mygo.RoleResetZoom},
-		{Role: mygo.RoleZoomIn},
-		{Role: mygo.RoleZoomOut},
-		mygo.Separator(),
 		{Role: mygo.RoleToggleFullScreen},
 	}
 	if !mygo.App.IsPackaged() {

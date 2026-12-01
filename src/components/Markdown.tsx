@@ -3,6 +3,8 @@ import { Marked } from "marked";
 import { useMemo } from "react";
 
 const marked = new Marked({ gfm: true, breaks: false });
+// For files where [[name]] means nothing, as CLAUDE.md.
+const plain = new Marked({ gfm: true, breaks: false });
 
 const escapeHTML = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -34,35 +36,68 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   }
 });
 
-export function renderMarkdown(src: string): string {
-  const html = marked.parse(src, { async: false }) as string;
+export function renderMarkdown(src: string, wikilinks = true): string {
+  const html = (wikilinks ? marked : plain).parse(src, { async: false }) as string;
   return DOMPurify.sanitize(html, { ADD_ATTR: ["data-link", "target"], FORBID_TAGS: ["style", "form", "input"] });
+}
+
+/** What a relative link, such as file.md, does: open opens it, and a link without one shows as missing or as plain text. */
+export interface LinkTarget {
+  title: string;
+  open?: () => void;
+  missing?: boolean;
 }
 
 export interface MarkdownProps {
   source: string;
-  knownLinks: Set<string>;
-  onLink: (name: string) => void;
+  /** Names that [[links]] open; without onLink, [[name]] stays text. */
+  knownLinks?: Set<string>;
+  onLink?: (name: string) => void;
+  /** Resolves relative links. Without it they keep the default, which opens nothing. */
+  resolveHref?: (href: string) => LinkTarget | null;
   className?: string;
 }
 
-export function Markdown({ source, knownLinks, onLink, className }: MarkdownProps) {
-  const html = useMemo(() => renderMarkdown(source), [source]);
+// Links with a scheme (https:, mailto:), protocol-relative ones and anchors.
+const absolute = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i;
+
+export function Markdown({ source, knownLinks, onLink, resolveHref, className }: MarkdownProps) {
+  const wikilinks = !!onLink;
+  const html = useMemo(() => renderMarkdown(source, wikilinks), [source, wikilinks]);
+  const relative = (a: HTMLAnchorElement) => {
+    const href = a.getAttribute("href");
+    return href && !absolute.test(href) ? resolveHref?.(href) ?? null : null;
+  };
   return (
     <div
       className={"markdown " + (className ?? "")}
       onClick={(e) => {
-        const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a[data-link]");
-        if (a) {
+        const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a");
+        if (!a) return;
+        if (a.dataset.link && onLink) {
           e.preventDefault();
-          onLink(a.dataset.link!);
+          onLink(a.dataset.link);
+          return;
+        }
+        const t = relative(a);
+        if (t) {
+          e.preventDefault();
+          t.open?.();
         }
       }}
       ref={(el) => {
-        el?.querySelectorAll<HTMLAnchorElement>("a[data-link]").forEach((a) => {
-          const known = knownLinks.has(a.dataset.link!);
-          a.classList.toggle("missing", !known);
-          a.title = known ? "Open " + a.dataset.link : "No memory has this name yet: click to write it";
+        el?.querySelectorAll<HTMLAnchorElement>("a").forEach((a) => {
+          if (a.dataset.link) {
+            const known = !!knownLinks?.has(a.dataset.link);
+            a.classList.toggle("missing", !known);
+            a.title = known ? "Open " + a.dataset.link : "No memory has this name yet: click to write it";
+            return;
+          }
+          const t = relative(a);
+          if (!t) return;
+          a.title = t.title;
+          a.classList.toggle("missing", !t.open && !!t.missing);
+          a.classList.toggle("inert", !t.open && !t.missing);
         });
       }}
       dangerouslySetInnerHTML={{ __html: html }}

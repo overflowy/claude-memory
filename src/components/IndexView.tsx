@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Memories, type Index, type ProjectDetail } from "../mygo";
 import { bus, guards, type Guard } from "../lib/bus";
+import { usePreviewMode } from "../lib/preview";
 import { toast } from "../lib/toast";
-import { cx, errorMessage, formatBytes, isConflict, memoryTitle } from "../lib/util";
+import { cx, errorMessage, formatBytes, isConflict, linkName, memoryTitle } from "../lib/util";
 import { CodeEditor, type LineMark } from "./CodeEditor";
 import { Icon } from "./Icon";
+import { Markdown, type LinkTarget } from "./Markdown";
+import { ModeToggle } from "./ModeToggle";
 
 export interface IndexViewProps {
   detail: ProjectDetail;
   onOpen: (file: string) => void;
+  /** Opens the memory a [[link]] names, or offers to write it. */
+  onOpenLink: (name: string) => void;
   onSaved: () => void;
   reveal?: { line: number; seq: number } | null;
 }
@@ -48,7 +53,7 @@ function cleanTarget(t: string): string {
   return t.replace(/^\.\//, "");
 }
 
-export function IndexView({ detail, onOpen, onSaved, reveal }: IndexViewProps) {
+export function IndexView({ detail, onOpen, onOpenLink, onSaved, reveal }: IndexViewProps) {
   const pid = detail.project.id;
   const [base, setBase] = useState<Index>(detail.index);
   const [text, setText] = useState(detail.index.raw);
@@ -57,6 +62,18 @@ export function IndexView({ detail, onOpen, onSaved, reveal }: IndexViewProps) {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const dirty = text !== base.raw;
+  const bodyHost = useRef<HTMLDivElement>(null);
+  const [preview, setPreview] = usePreviewMode("indexPreview", bodyHost);
+
+  // A line to reveal, as from Health, shows in the editor. It reaches the
+  // editor once the editor shows, since a hidden one can't scroll to it.
+  const [shownReveal, setShownReveal] = useState<IndexViewProps["reveal"]>(null);
+  useEffect(() => {
+    if (!reveal) return;
+    setPreview(false, false);
+    setShownReveal(reveal);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal?.seq]);
 
   useEffect(() => {
     if (savingRef.current || detail.index.version === base.version) return;
@@ -97,6 +114,13 @@ export function IndexView({ detail, onOpen, onSaved, reveal }: IndexViewProps) {
   }, [text, files, m.loaded]);
 
   const unindexed = detail.memories.filter((x) => !rows.some((r) => r.file === x.file));
+
+  const known = useMemo(() => new Set(detail.memories.map(linkName)), [detail.memories]);
+  const resolveHref = (href: string): LinkTarget | null => {
+    const file = cleanTarget(href);
+    if (!file) return null;
+    return files.has(file) ? { title: "Open " + file, open: () => onOpen(file) } : { title: file + " does not exist", missing: true };
+  };
 
   const save = useCallback(
     async (force = false): Promise<boolean> => {
@@ -176,6 +200,7 @@ export function IndexView({ detail, onOpen, onSaved, reveal }: IndexViewProps) {
             </p>
           </div>
           <div className="editor-actions">
+            <ModeToggle preview={preview} onChange={setPreview} />
             <button className="icon-btn" onClick={() => void Memories.reveal(pid, "MEMORY.md")} title="Reveal in Finder">
               <Icon name="folder" />
             </button>
@@ -194,18 +219,26 @@ export function IndexView({ detail, onOpen, onSaved, reveal }: IndexViewProps) {
             <button className="btn btn-small" onClick={() => setOnDisk(null)}>Keep Mine</button>
           </div>
         )}
-        <div className="body-wrap index-editor">
-          <CodeEditor
-            docKey={pid + ":" + docKey}
-            value={text}
-            onChange={setText}
-            cutAfterLine={m.truncated ? m.loaded : undefined}
-            cutLabel={"Claude Code stops reading here (" + (m.lines > LINE_LIMIT ? LINE_LIMIT + " lines" : "25 KB") + ")"}
-            lineMarks={marks}
-            reveal={reveal}
-            placeholder="- [Title](file.md) — one-line hook"
-            ariaLabel="MEMORY.md"
-          />
+        <div className="body-wrap" ref={bodyHost}>
+          {/* The editor stays while the preview shows, keeping its cursor and undo history. */}
+          <div className="body-layer" hidden={preview}>
+            <CodeEditor
+              docKey={pid + ":" + docKey}
+              value={text}
+              onChange={setText}
+              cutAfterLine={m.truncated ? m.loaded : undefined}
+              cutLabel={"Claude Code stops reading here (" + (m.lines > LINE_LIMIT ? LINE_LIMIT + " lines" : "25 KB") + ")"}
+              lineMarks={marks}
+              reveal={shownReveal}
+              placeholder="- [Title](file.md) — one-line hook"
+              ariaLabel="MEMORY.md"
+            />
+          </div>
+          {preview && (
+            <div className="body-preview">
+              {text.trim() ? <Markdown source={text} knownLinks={known} onLink={onOpenLink} resolveHref={resolveHref} /> : <p className="preview-empty">MEMORY.md is empty.</p>}
+            </div>
+          )}
         </div>
       </section>
       <aside className="index-side">

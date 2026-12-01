@@ -67,7 +67,7 @@ export function HealthView({ detail, onChanged, onOpen, onCreate }: HealthViewPr
       <div className="health-inner">
         <header className="health-header">
           <div className={cx("health-status", serious.length ? (detail.issues.some((i) => i.severity === "error") ? "error" : "warn") : "ok")}>
-            <Icon name={serious.length ? "warn" : "checkCircle"} size={22} />
+            <Icon name={serious.length ? "warn" : "checkCircle"} size={30} />
             <div>
               <h2>{serious.length ? serious.length + " " + plural(serious.length, "issue") : "All clear"}</h2>
               <p>

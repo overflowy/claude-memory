@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Memories, type Memory } from "../mygo";
 import { bus, guards, type Guard } from "../lib/bus";
 import { toast } from "../lib/toast";
+import { usePreviewMode } from "../lib/preview";
 import {
   TYPES,
   TYPE_HINT,
@@ -12,17 +13,16 @@ import {
   formatBytes,
   isConflict,
   linkName,
-  loadPref,
   menuAnchor,
   memoryTitle,
   normalizeBody,
   oneLine,
   relativeTime,
-  savePref,
   titleFromName,
 } from "../lib/util";
 import { CodeEditor } from "./CodeEditor";
 import { Markdown } from "./Markdown";
+import { ModeToggle } from "./ModeToggle";
 import { Icon } from "./Icon";
 import { Pending } from "./Pending";
 
@@ -72,41 +72,13 @@ export function MemoryEditor(props: MemoryEditorProps) {
   const [base, setBase] = useState<Memory | null>(memory);
   const [draft, setDraft] = useState<Draft | null>(memory ? draftOf(memory) : null);
   const [docKey, setDocKey] = useState(0);
-  const [preview, setPreviewState] = useState<boolean>(() => loadPref("preview", false));
-  const previewRef = useRef(preview);
-  previewRef.current = preview;
+  // The body scrolls on its own, under the fixed fields.
+  const bodyHost = useRef<HTMLDivElement>(null);
+  const [preview, setPreview] = usePreviewMode("preview", bodyHost);
   const scrollKey = projectId + "/" + file;
-  // The body scrolls on its own, under the fixed fields: in CodeMirror's
-  // scroller while editing, in the preview's box while previewing.
-  const bodyScroller = () => bodyHost.current?.querySelector<HTMLElement>(previewRef.current ? ".body-preview" : ".cm-scroller") ?? null;
-  // Switching between editing and preview keeps the same part in view: the
-  // two have about the same proportions, though not the same height.
-  const pendingRatio = useRef<number | null>(null);
-  const setPreview = useCallback((next: boolean | ((p: boolean) => boolean)) => {
-    const el = bodyScroller();
-    if (el) {
-      const room = el.scrollHeight - el.clientHeight;
-      pendingRatio.current = room > 0 ? el.scrollTop / room : 0;
-    }
-    setPreviewState(next);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useLayoutEffect(() => {
-    const ratio = pendingRatio.current;
-    pendingRatio.current = null;
-    const el = bodyScroller();
-    if (ratio === null || !el) return;
-    const apply = () => (el.scrollTop = ratio * (el.scrollHeight - el.clientHeight));
-    apply();
-    requestAnimationFrame(apply); // after CodeMirror measured its lines
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preview]);
   const [onDisk, setOnDisk] = useState<Memory | "gone" | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-  const bodyHost = useRef<HTMLDivElement>(null);
-
-  useEffect(() => savePref("preview", preview), [preview]);
 
   // The memory loads after the editor shows, as when it was just created.
   useEffect(() => {
@@ -241,7 +213,6 @@ export function MemoryEditor(props: MemoryEditorProps) {
     const offs = [
       bus.on("save", () => void save().then((ok) => ok && base && toast("Saved"))),
       bus.on("revert", revert),
-      bus.on("toggle-preview", () => setPreview((p) => !p)),
     ];
     return () => offs.forEach((o) => o());
   }, [save, revert, base]);
@@ -282,14 +253,7 @@ export function MemoryEditor(props: MemoryEditorProps) {
           </button>
         </div>
         <div className="editor-actions no-drag">
-          <div className="segmented" role="radiogroup" aria-label="Mode">
-            <button role="radio" aria-checked={!preview} className={cx(!preview && "on")} onClick={() => setPreview(false)} title="Edit (⇧⌘P)">
-              <Icon name="pencil" size={13} />
-            </button>
-            <button role="radio" aria-checked={preview} className={cx(preview && "on")} onClick={() => setPreview(true)} title="Preview (⇧⌘P)">
-              <Icon name="eye" size={13} />
-            </button>
-          </div>
+          <ModeToggle preview={preview} onChange={setPreview} />
           <button className="icon-btn" onClick={(e) => void Memories.showMemoryMenu(projectId, file, menuAnchor(e.currentTarget))} title="More" aria-label="More actions">
             <Icon name="more" />
           </button>
