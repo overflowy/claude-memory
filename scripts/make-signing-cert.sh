@@ -72,8 +72,11 @@ CNF
 
 # Ten years. codesign refuses an expired certificate; a new one means users
 # grant the app its permissions once more.
-openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$WORK/cert.cnf" \
-    -keyout "$WORK/key.pem" -out "$WORK/cert.pem" 2>/dev/null
+if ! openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$WORK/cert.cnf" \
+    -keyout "$WORK/key.pem" -out "$WORK/cert.pem" 2>"$WORK/openssl.log"; then
+    cat "$WORK/openssl.log" >&2
+    exit 1
+fi
 
 # The keychain only reads PKCS#12 files with the older algorithms. OpenSSL 3
 # and later need -legacy for that; LibreSSL, Apple's openssl, uses them anyway.

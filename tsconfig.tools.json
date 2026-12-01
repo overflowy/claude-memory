@@ -1,0 +1,19 @@
+{
+  // The build tooling that runs under Bun: mygo.config.ts, signing.ts and
+  // scripts/. The app's frontend has its own settings in tsconfig.json.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["bun"],
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["mygo.config.ts", "signing.ts", "scripts"]
+}

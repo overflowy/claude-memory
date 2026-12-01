@@ -8,7 +8,7 @@
 import { spawnSync } from "node:child_process";
 
 /** The SHA-1 of "Claude Memory Signing", from scripts/make-signing-cert.sh. */
-export const SIGNING_CERT = "FFBB2136F82234FBE1AC1645B04E08BA10468D46";
+export const SIGNING_CERT: string = "FFBB2136F82234FBE1AC1645B04E08BA10468D46";
 
 /**
  * Returns SIGNING_CERT when the keychains hold it with its private key, and

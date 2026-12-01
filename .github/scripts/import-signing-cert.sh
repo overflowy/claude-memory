@@ -21,7 +21,9 @@ security unlock-keychain -p "$password" "$keychain"
 
 trap 'rm -f "$p12"' EXIT
 (umask 077 && printf '%s' "$MACOS_SIGNING_CERT" | base64 --decode > "$p12")
-security import "$p12" -k "$keychain" -P "$MACOS_SIGNING_CERT_PASSWORD" -T /usr/bin/codesign >/dev/null
+# -x makes the key non-extractable: code that runs later in the job can ask
+# codesign to sign with it, but can't copy it out of the keychain.
+security import "$p12" -k "$keychain" -P "$MACOS_SIGNING_CERT_PASSWORD" -x -T /usr/bin/codesign >/dev/null
 # Lets codesign use the key without a dialog, which nobody could answer here.
 security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
 
