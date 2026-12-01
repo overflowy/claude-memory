@@ -20,7 +20,6 @@ export function NoProject({ projects, info }: { projects: Project[] | null; info
   const none = projects?.length === 0;
   return (
     <div className="empty-state drag">
-      <Icon name="brain" size={32} />
       <h2>{none ? "No projects yet" : "Choose a project"}</h2>
       <p>{none ? "Claude Code keeps a directory per project in " + (info?.projectsDir ?? "~/.claude/projects") + " once you use it there." : "Its memories show here."}</p>
     </div>
