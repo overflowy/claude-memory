@@ -4,7 +4,7 @@
 
 # Claude Memory
 
-A Mac app for reading and editing Claude Code's auto memory in every project on this machine.
+A Mac app for reading and editing Claude Code's auto memory across all your projects.
 
 <br>
 
@@ -101,3 +101,7 @@ mygo-automation menu File Save
 ```
 
 Pages don't take synthetic key presses in this version of the plugin, so scripts change the page with `eval`. Native alerts, such as the save or discard sheet, can be answered with System Events once your terminal has Accessibility access.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
