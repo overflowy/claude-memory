@@ -102,6 +102,29 @@ mygo-automation menu File Save
 
 Pages don't take synthetic key presses in this version of the plugin, so scripts change the page with `eval`. Native alerts, such as the save or discard sheet, can be answered with System Events once your terminal has Accessibility access.
 
+### Signing
+
+macOS remembers the access you give an app, such as to your Documents folder, by the app's signature. An ad hoc signature names the exact build, so macOS asks again after every rebuild. Run this once per Mac to stop that:
+
+```sh
+scripts/make-signing-cert.sh
+```
+
+It creates a self-signed certificate named "Claude Memory Signing" in your login keychain. When the keychain has the certificate whose SHA-1 is `SIGNING_CERT` in `signing.ts`, `bun run build` and `bun run dev` sign with it. The signature then names the bundle identifier and the certificate, and every build matches it. Without the certificate, the build signs ad hoc and prints a warning. After you switch, macOS asks for access one more time and then remembers it.
+
+The release workflow signs with the same certificate, so people who download a new release keep their permissions too. A certificate made on another Mac has a different SHA-1. To sign your own builds with yours, put its SHA-1 in `signing.ts`. `scripts/make-signing-cert.sh --github` also stores the certificate and its key as the repository secrets that the workflow reads.
+
+### Releasing
+
+`.github/workflows/checks.yml` runs the checks from Tests on every push to `main` and every pull request. To release, let `bun pm version` bump the version in `package.json`, commit it and tag the commit, then push both:
+
+```sh
+bun pm version patch    # or minor, or major
+git push origin main v0.1.1
+```
+
+The tag starts `.github/workflows/release.yml`. It checks that the tag matches `package.json`, runs the checks, builds the app for Apple silicon and signs it. It fails if the app isn't signed with `SIGNING_CERT`. Then it publishes a GitHub release with the `.dmg`. The release notes start with `.github/release-notes.md`, which tells people how to open an app that Apple hasn't notarized.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

@@ -1,9 +1,10 @@
 {
   "name": "claude-memory",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "mygo dev",
+    "dev": "bun scripts/dev.ts",
     "dev:ios": "mygo dev -platform ios",
     "dev:android": "mygo dev -platform android",
     "build": "mygo build",
