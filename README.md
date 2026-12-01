@@ -127,4 +127,4 @@ The tag starts `.github/workflows/release.yml`. It checks that the tag matches `
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT
