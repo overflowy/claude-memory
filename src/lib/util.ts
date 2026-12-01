@@ -106,23 +106,6 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");
 }
 
-const LS = "claude-memory:";
-export function loadPref<T>(key: string, fallback: T): T {
-  try {
-    const v = localStorage.getItem(LS + key);
-    return v == null ? fallback : (JSON.parse(v) as T);
-  } catch {
-    return fallback;
-  }
-}
-export function savePref(key: string, value: unknown) {
-  try {
-    localStorage.setItem(LS + key, JSON.stringify(value));
-  } catch {
-    /* storage full or unavailable: the preference is not kept */
-  }
-}
-
 /** The body as saved: no leading blank lines, one trailing newline. */
 export function normalizeBody(b: string): string {
   b = b.replace(/\r\n/g, "\n").replace(/^\n+/, "");
@@ -130,3 +113,22 @@ export function normalizeBody(b: string): string {
 }
 
 export const oneLine = (s: string) => s.split(/\s+/).filter(Boolean).join(" ");
+
+export type ListSort = "recent" | "index" | "name";
+
+/** The memories the list shows, in its order. */
+export function orderMemories(memories: Memory[], typeFilter: string, sort: ListSort): Memory[] {
+  const list = memories.filter((m) => typeFilter === "all" || (m.type || "none") === typeFilter);
+  if (sort === "recent") list.sort((a, b) => memoryTime(b).getTime() - memoryTime(a).getTime());
+  else if (sort === "name") list.sort((a, b) => memoryTitle(a).localeCompare(memoryTitle(b)));
+  else list.sort((a, b) => (a.index?.line ?? 1e9) - (b.index?.line ?? 1e9) || a.file.localeCompare(b.file));
+  return list;
+}
+
+export type Tab = "memories" | "index" | "instructions" | "health";
+export const TABS: { id: Tab; label: string }[] = [
+  { id: "memories", label: "Memories" },
+  { id: "index", label: "Index" },
+  { id: "instructions", label: "Instructions" },
+  { id: "health", label: "Health" },
+];

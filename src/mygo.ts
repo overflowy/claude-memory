@@ -235,8 +235,11 @@ export const Memories = {
   finishClose: bind<[boolean], void>("Memories.FinishClose", (quit: boolean) => [quit]),
   /** Fix repairs one issue. */
   fix: bind<[string, Issue], void>("Memories.Fix", (id: string, issue: Issue) => [id, issue]),
-  /** FixAll repairs every fixable issue of a project, and returns how many. */
-  fixAll: bind<[string], number>("Memories.FixAll", (id: string) => [id]),
+  /**
+   * FixAll repairs every fixable issue of a project, or with kind set only
+   * the issues of that kind, and returns how many.
+   */
+  fixAll: bind<[string, IssueKind], number>("Memories.FixAll", (id: string, kind: IssueKind) => [id, kind]),
   /** Info returns where the app reads from and the limits it checks. */
   info: bind<[], AppInfo>("Memories.Info", () => []),
   /**

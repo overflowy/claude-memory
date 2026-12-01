@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Memories, type InstructionFile, type TextFile } from "../mygo";
-import { bus, guards, type Guard } from "../lib/bus";
+import { useBus } from "../lib/bus";
 import { usePreviewMode } from "../lib/preview";
-import { toast } from "../lib/toast";
-import { cx, errorMessage, formatBytes, isConflict, relativeTime } from "../lib/util";
+import { toastError } from "../lib/toast";
+import { confirmLeave, saveOrAsk, useUnsavedGuard } from "../lib/unsaved";
+import { cx, formatBytes, relativeTime } from "../lib/util";
 import { CodeEditor } from "./CodeEditor";
 import { Icon } from "./Icon";
-import { Markdown, type LinkTarget } from "./Markdown";
+import { Markdown, MarkdownBody, type LinkTarget } from "./Markdown";
 import { ModeToggle } from "./ModeToggle";
 import { Pending } from "./Pending";
+import { SaveButton } from "./SaveButton";
 
 const SCOPE: Record<string, { label: string; hint: string }> = {
   project: { label: "Project", hint: "Shared with the team through the repository" },
@@ -26,46 +28,68 @@ export function InstructionsView({ projectId, projectPath }: { projectId: string
   const [text, setText] = useState("");
   const [docKey, setDocKey] = useState(0);
   const [saving, setSaving] = useState(false);
+  // Bumped to read the list again: after a save, and on View > Refresh,
+  // which reads the open file again too.
+  const [listRead, setListRead] = useState(0);
+  const rereadOpen = useRef(false);
   const dirty = !!doc && text !== doc.content;
-  const shown = useRef({ path, version: doc?.version, dirty });
-  shown.current = { path, version: doc?.version, dirty };
   const bodyHost = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = usePreviewMode("instructionsPreview", bodyHost);
 
-  const loadList = useCallback(async () => {
-    try {
-      const fs = await Memories.instructions(projectId);
-      const open = shown.current.path;
-      const gone = !!open && !fs.some((f) => f.path === open);
-      // A file deleted on disk while it has unsaved edits stays open, as
-      // one that saving creates again. Otherwise the first file opens.
-      const keep = gone && shown.current.dirty;
-      setFiles((prev) => {
-        const lost = keep ? prev?.find((f) => f.path === open) : undefined;
-        return lost ? [...fs, { ...lost, exists: false, size: 0 }] : fs;
-      });
-      const first = fs.find((f) => f.exists)?.path ?? fs[0]?.path ?? null;
-      setPath((p) => (!p || (p === open && gone && !keep) ? first : p));
-      return fs;
-    } catch (err) {
-      toast(errorMessage(err), "error");
-      setFiles([]);
-      return null;
+  const show = (d: TextFile) => {
+    setDoc(d);
+    setText(d.content);
+    setDocKey((k) => k + 1);
+  };
+  const opened = useEffectEvent(show);
+
+  // A new list keeps the open file, or opens the first one. A file deleted
+  // on disk while it has unsaved edits stays open, as one that saving
+  // creates again. After a refresh the open file is read again, unless it
+  // has edits, which saving checks against the disk anyway.
+  const listLoaded = useEffectEvent((fs: InstructionFile[]) => {
+    const reread = rereadOpen.current;
+    rereadOpen.current = false;
+    const gone = !!path && !fs.some((f) => f.path === path);
+    const keep = gone && dirty;
+    setFiles((prev) => {
+      const lost = keep ? prev?.find((f) => f.path === path) : undefined;
+      return lost ? [...fs, { ...lost, exists: false, size: 0 }] : fs;
+    });
+    if (!path || (gone && !keep)) setPath(fs.find((f) => f.exists)?.path ?? fs[0]?.path ?? null);
+    else if (reread && !gone && !dirty) {
+      const p = path;
+      Memories.readInstruction(projectId, p).then((d) => fileReread(p, d), toastError);
     }
-  }, [projectId]);
-  useEffect(() => void loadList(), [loadList]);
+  });
+  const fileReread = useEffectEvent((p: string, d: TextFile) => {
+    if (p === path && !dirty && d.version !== doc?.version) show(d);
+  });
+  useEffect(() => {
+    let live = true;
+    Memories.instructions(projectId).then(
+      (fs) => live && listLoaded(fs),
+      (err) => {
+        if (!live) return;
+        toastError(err);
+        setFiles([]);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [projectId, listRead]);
+  useBus("refresh", () => {
+    rereadOpen.current = true;
+    setListRead((n) => n + 1);
+  });
 
   useEffect(() => {
     if (!path) return;
     let live = true;
     Memories.readInstruction(projectId, path).then(
-      (d) => {
-        if (!live) return;
-        setDoc(d);
-        setText(d.content);
-        setDocKey((k) => k + 1);
-      },
-      (err) => toast(errorMessage(err), "error"),
+      (d) => live && opened(d),
+      toastError,
     );
     return () => {
       live = false;
@@ -74,80 +98,36 @@ export function InstructionsView({ projectId, projectPath }: { projectId: string
 
   const current = files?.find((f) => f.path === path) ?? null;
 
-  const save = useCallback(
-    async (force = false): Promise<boolean> => {
-      if (!doc || !path || (!dirty && !force)) return true;
-      setSaving(true);
-      try {
-        const d = await Memories.saveInstruction(projectId, path, text, doc.version, force);
-        setDoc(d);
-        void loadList();
-        return true;
-      } catch (err) {
-        if (isConflict(err)) {
-          const choice = await Memories.askConflict(current?.displayPath ?? "the file");
-          if (choice === "overwrite") return save(true);
-          if (choice === "reload") {
-            const d = await Memories.readInstruction(projectId, path);
-            setDoc(d);
-            setText(d.content);
-            setDocKey((k) => k + 1);
-          }
-          return false;
-        }
-        toast(errorMessage(err), "error");
-        return false;
-      } finally {
-        setSaving(false);
+  const save = async (): Promise<boolean> => {
+    if (!doc || !path || !dirty) return true;
+    setSaving(true);
+    try {
+      return await saveOrAsk(
+        current?.displayPath ?? "the file",
+        async (force) => {
+          setDoc(await Memories.saveInstruction(projectId, path, text, doc.version, force));
+          setListRead((n) => n + 1);
+        },
+        async () => show(await Memories.readInstruction(projectId, path)),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveAndReport = useUnsavedGuard({
+    key: projectId + ":" + (path ?? ""),
+    label: current?.displayPath ?? "",
+    dirty,
+    save,
+    discard: () => {
+      if (doc) {
+        setText(doc.content);
+        setDocKey((k) => k + 1);
       }
     },
-    [doc, path, dirty, projectId, text, current, loadList],
-  );
-
-  const revert = useCallback(() => {
-    if (doc) {
-      setText(doc.content);
-      setDocKey((k) => k + 1);
-    }
-  }, [doc]);
-
-  const st = useRef({ dirty, save, revert, label: current?.displayPath ?? "" });
-  st.current = { dirty, save, revert, label: current?.displayPath ?? "" };
-  useEffect(() => {
-    const g: Guard = { dirty: () => st.current.dirty, label: () => st.current.label, save: () => st.current.save(), discard: () => st.current.revert() };
-    guards.set(g);
-    return () => {
-      guards.clear(g);
-      void Memories.setEdited(false, "").catch(() => {});
-    };
-  }, []);
-  useEffect(() => void Memories.setEdited(dirty, current?.displayPath ?? "").catch(() => {}), [dirty, current?.displayPath]);
-  useEffect(() => {
-    const offs = [bus.on("save", () => void save().then((ok) => ok && toast("Saved"))), bus.on("revert", revert)];
-    return () => offs.forEach((o) => o());
-  }, [save, revert]);
-
-  // Refresh rereads the list, and the open file unless it has unsaved
-  // edits, which saving checks against the disk anyway.
-  useEffect(
-    () =>
-      bus.on("refresh", async () => {
-        const p = shown.current.path;
-        const fs = await loadList();
-        // A file that is gone opens another one through the path instead.
-        if (!p || !fs?.some((f) => f.path === p) || shown.current.path !== p || shown.current.dirty) return;
-        try {
-          const d = await Memories.readInstruction(projectId, p);
-          if (shown.current.path !== p || shown.current.dirty || d.version === shown.current.version) return;
-          setDoc(d);
-          setText(d.content);
-          setDocKey((k) => k + 1);
-        } catch (err) {
-          toast(errorMessage(err), "error");
-        }
-      }),
-    [loadList, projectId],
-  );
+    savedMessage: "Saved",
+  });
 
   // A relative link opens the instructions file it points to, if it is one.
   const resolveHref = (href: string): LinkTarget | null => {
@@ -162,90 +142,85 @@ export function InstructionsView({ projectId, projectPath }: { projectId: string
     return f ? { title: "Open " + f.displayPath, open: () => void choose(f.path) } : { title: target };
   };
 
-  const choose = async (p: string) => {
-    if (p === path) return;
-    const g = guards.get();
-    if (g?.dirty()) {
-      const choice = await Memories.askUnsaved(g.label());
-      if (choice === "cancel") return;
-      if (choice === "save" && !(await g.save())) return;
-    }
-    setPath(p);
+  const choose = (p: string) => {
+    if (p !== path) void confirmLeave().then((ok) => ok && setPath(p), toastError);
   };
-
-  const groups = (files ?? []).reduce<Record<string, InstructionFile[]>>((acc, f) => {
-    (acc[f.scope] ??= []).push(f);
-    return acc;
-  }, {});
 
   return (
     <div className="instructions-view">
-      <aside className="instructions-side">
-        {!projectPath && <p className="side-note">This project’s folder is missing, so only your own instructions show.</p>}
-        {Object.entries(groups).map(([scope, list]) => (
-          <div key={scope} className="scope-group">
-            <h3 className="side-title" title={SCOPE[scope]?.hint}>{SCOPE[scope]?.label ?? scope}</h3>
-            <ul className="entry-list">
-              {list.map((f) => (
-                <li key={f.path}>
-                  <button className={cx("file-row", f.path === path && "selected", !f.exists && "missing")} onClick={() => void choose(f.path)} title={f.path}>
-                    <Icon name="doc" size={14} />
-                    <span className="file-label">{f.label}</span>
-                    <span className="file-meta tabular">{f.exists ? formatBytes(f.size) : "not created"}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </aside>
+      <InstructionsSide files={files} path={path} projectPath={projectPath} onChoose={(p) => void choose(p)} />
       <section className="instructions-main">
         {current && doc ? (
           <>
             <div className="pane-header">
-              <div className="file-heading">
-                <h3>
-                  {current.label}
-                  <span className="scope-tag" title={SCOPE[current.scope]?.hint}>
-                    {SCOPE[current.scope]?.label ?? current.scope}
-                  </span>
-                </h3>
-                <p className="faded">
-                  {current.exists ? current.displayPath + " · " + relativeTime(current.modified) : "Doesn’t exist yet. Saving creates " + current.displayPath + "."}
-                </p>
-              </div>
+              <FileHeading file={current} />
               <div className="editor-actions">
                 <ModeToggle preview={preview} onChange={setPreview} />
                 <button className="icon-btn" onClick={() => void Memories.revealInstruction(projectId, current.path)} title="Reveal in Finder">
                   <Icon name="folder" />
                 </button>
-                {!current.readOnly && (
-                  <button className="btn btn-primary" disabled={!dirty || saving} onClick={() => void save().then((ok) => ok && toast("Saved"))} title="Save (⌘S)">
-                    {saving ? "Saving…" : dirty ? (current.exists ? "Save" : "Create") : "Saved"}
-                  </button>
-                )}
+                {!current.readOnly && <SaveButton dirty={dirty} saving={saving} onSave={() => void saveAndReport()} label={current.exists ? "Save" : "Create"} />}
               </div>
             </div>
-            <div className="body-wrap" ref={bodyHost}>
-              {/* The editor stays while the preview shows, keeping its cursor and undo history. */}
-              <div className="body-layer" hidden={preview}>
-                <CodeEditor docKey={current.path + ":" + docKey} value={text} onChange={setText} readOnly={current.readOnly} placeholder={"# " + current.label + "\n\nInstructions Claude reads at the start of every session."} ariaLabel={current.label} />
-              </div>
-              {preview && (
-                <div className="body-preview">
-                  {text.trim() ? <Markdown source={text} resolveHref={resolveHref} /> : <p className="preview-empty">{current.exists ? current.label + " is empty." : current.label + " doesn’t exist yet."}</p>}
-                </div>
-              )}
-            </div>
+            <MarkdownBody
+              ref={bodyHost}
+              className="body-wrap"
+              preview={preview}
+              editor={<CodeEditor docKey={current.path + ":" + docKey} value={text} onChange={setText} readOnly={current.readOnly} placeholder={"# " + current.label + "\n\nInstructions Claude reads at the start of every session."} ariaLabel={current.label} />}
+            >
+              <Markdown source={text} resolveHref={resolveHref} empty={current.label + (current.exists ? " is empty." : " doesn’t exist yet.")} />
+            </MarkdownBody>
           </>
+        ) : files === null || (path && !doc) ? (
+          <Pending className="empty-state" />
         ) : (
-          files === null || (path && !doc) ? (
-            <Pending className="empty-state" />
-          ) : (
-            <div className="empty-state">No instructions files.</div>
-          )
+          <div className="empty-state">No instructions files.</div>
         )}
       </section>
+    </div>
+  );
+}
+
+/** The instruction files Claude Code loads for the project, by scope. */
+function InstructionsSide({ files, path, projectPath, onChoose }: { files: InstructionFile[] | null; path: string | null; projectPath: string | null; onChoose: (path: string) => void }) {
+  const groups = new Map<string, InstructionFile[]>();
+  for (const f of files ?? []) groups.set(f.scope, [...(groups.get(f.scope) ?? []), f]);
+  return (
+    <aside className="instructions-side">
+      {!projectPath && <p className="side-note">This project’s folder is missing, so only your own instructions show.</p>}
+      {[...groups].map(([scope, list]) => (
+        <div key={scope} className="scope-group">
+          <h3 className="side-title" title={SCOPE[scope]?.hint}>
+            {SCOPE[scope]?.label ?? scope}
+          </h3>
+          <ul className="entry-list">
+            {list.map((f) => (
+              <li key={f.path}>
+                <button className={cx("file-row", f.path === path && "selected", !f.exists && "missing")} onClick={() => onChoose(f.path)} title={f.path}>
+                  <Icon name="doc" size={14} />
+                  <span className="file-label">{f.label}</span>
+                  <span className="file-meta tabular">{f.exists ? formatBytes(f.size) : "not created"}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </aside>
+  );
+}
+
+/** The open file's name, scope and where it is. */
+function FileHeading({ file }: { file: InstructionFile }) {
+  return (
+    <div className="file-heading">
+      <h3>
+        {file.label}
+        <span className="scope-tag" title={SCOPE[file.scope]?.hint}>
+          {SCOPE[file.scope]?.label ?? file.scope}
+        </span>
+      </h3>
+      <p className="faded">{file.exists ? file.displayPath + " · " + relativeTime(file.modified) : "Doesn’t exist yet. Saving creates " + file.displayPath + "."}</p>
     </div>
   );
 }

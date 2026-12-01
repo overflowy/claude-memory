@@ -1468,22 +1468,33 @@ mark {
   font-size: 11.5px;
   color: var(--fg-muted);
 }
+/* A native meter, drawn as a thin track with a colored fill. */
 .meter-track {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
   height: 5px;
+  border: 0;
   border-radius: 3px;
   background: var(--fill-strong);
   overflow: hidden;
 }
-.meter-fill {
-  height: 100%;
+.meter-track::-webkit-meter-bar {
+  height: 5px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--fill-strong);
+}
+.meter-track::-webkit-meter-optimum-value {
   border-radius: 3px;
   background: var(--t-project);
   transition: width 0.25s ease;
 }
-.meter-near .meter-fill {
+.meter-near .meter-track::-webkit-meter-optimum-value {
   background: var(--t-feedback);
 }
-.meter-over .meter-fill {
+.meter-over .meter-track::-webkit-meter-optimum-value {
   background: var(--danger);
 }
 .meter-note {
@@ -1795,16 +1806,30 @@ mark {
 
 /* ---------- Sheets ---------- */
 
+/* A native modal dialog that covers the window and dims it; the sheet sits inside. */
 .sheet-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 56px 0 0;
+  border: 0;
+  overflow: hidden;
+  color: inherit;
+  background: rgba(0, 0, 0, 0.18);
+  outline: none;
+  animation: fade-in 0.14s ease-out;
+}
+.sheet-backdrop[open] {
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding-top: 56px;
-  background: rgba(0, 0, 0, 0.18);
-  animation: fade-in 0.14s ease-out;
+}
+.sheet-backdrop::backdrop {
+  background: transparent;
 }
 .sheet {
   max-width: calc(100vw - 40px);

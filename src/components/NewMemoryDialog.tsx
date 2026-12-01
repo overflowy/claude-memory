@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { Memories, type Memory, type Project } from "../mygo";
-import { TYPES, TYPE_HINT, TYPE_LABEL, cx, errorMessage, nameError, slugify, titleFromName } from "../lib/util";
+import { TYPE_HINT, cx, errorMessage, nameError, slugify, titleFromName } from "../lib/util";
 import { CancelButton, Dialog } from "./Dialog";
+import { TypePicker } from "./TypePicker";
 
 export interface NewMemoryPreset {
   projectId: string;
@@ -41,6 +42,8 @@ export function NewMemoryDialog({
 
   const slug = nameTouched ? name : slugify(title);
   const problem = useMemo(() => nameError(slug, (n) => taken(projectId, n)), [slug, projectId, taken]);
+  // An empty name is a problem too, but not one to point out while typing.
+  const shownProblem = slug ? problem : null;
   const sorted = useMemo(() => [...projects].sort((a, b) => a.displayPath.localeCompare(b.displayPath)), [projects]);
 
   const submit = async (e: { preventDefault(): void }) => {
@@ -59,6 +62,7 @@ export function NewMemoryDialog({
       onCreated(projectId, m);
     } catch (err) {
       setError(errorMessage(err));
+    } finally {
       setBusy(false);
     }
   };
@@ -79,25 +83,13 @@ export function NewMemoryDialog({
         </label>
         <div className="field">
           <span className="field-label">Type</span>
-          <div className="type-picker" role="radiogroup" aria-label="Type">
-            {TYPES.map((t) => (
-              <button
-                type="button"
-                key={t}
-                role="radio"
-                aria-checked={type === t}
-                className={cx("type-option", "type-" + t, type === t && "on")}
-                onClick={() => {
-                  if (body.trim() === "" || body === TEMPLATE[type]) setBody(TEMPLATE[t]!);
-                  setType(t);
-                }}
-                title={TYPE_HINT[t]}
-              >
-                <span className="type-dot" />
-                {TYPE_LABEL[t]}
-              </button>
-            ))}
-          </div>
+          <TypePicker
+            value={type}
+            onChange={(t) => {
+              if (body.trim() === "" || body === TEMPLATE[type]) setBody(TEMPLATE[t]!);
+              setType(t);
+            }}
+          />
           <span className="field-hint">{TYPE_HINT[type]}</span>
         </div>
         <div className="field-pair">
@@ -108,7 +100,7 @@ export function NewMemoryDialog({
           <label className="field">
             <span className="field-label">Name</span>
             <input
-              className={cx("text-input mono", slug && problem && "invalid")}
+              className={cx("text-input mono", shownProblem && "invalid")}
               value={slug}
               onChange={(e) => {
                 setNameTouched(true);
@@ -116,11 +108,11 @@ export function NewMemoryDialog({
               }}
               placeholder="prefers-tabs"
               spellCheck={false}
-              aria-invalid={!!(slug && problem)}
+              aria-invalid={!!shownProblem}
             />
           </label>
         </div>
-        {slug && problem && <p className="field-error">{problem}</p>}
+        {shownProblem && <p className="field-error">{shownProblem}</p>}
         <label className="field">
           <span className="field-label">Description</span>
           <input className="text-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="One line Claude uses to decide whether this memory matters" data-autofocus={preset.name ? true : undefined} />

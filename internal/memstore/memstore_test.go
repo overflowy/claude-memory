@@ -482,22 +482,21 @@ func TestIssuesAndFixes(t *testing.T) {
 	if !slices.Equal(d.Unresolved, []string{"missing-one"}) {
 		t.Errorf("unresolved: %v", d.Unresolved)
 	}
-	// Fix every fixable issue, rescanning after each, as the app does.
-	for range 20 {
-		d, _ = s.Detail(id)
-		var next *Issue
-		for i := range d.Issues {
-			if d.Issues[i].Fixable {
-				next = &d.Issues[i]
-				break
-			}
+	// Add All to Index fixes only the memories missing from the index.
+	if n, err := s.FixAll(id, IssueNotIndexed); err != nil || n != 1 {
+		t.Fatalf("FixAll(not-indexed) = %d, %v; want 1", n, err)
+	}
+	d, _ = s.Detail(id)
+	for _, is := range d.Issues {
+		if is.Kind == IssueNotIndexed {
+			t.Errorf("left unindexed: %+v", is)
 		}
-		if next == nil {
-			break
-		}
-		if err := s.FixIssue(id, *next); err != nil {
-			t.Fatalf("fix %+v: %v", next, err)
-		}
+	}
+	if !slices.ContainsFunc(d.Issues, func(is Issue) bool { return is.Kind == IssueMissingFile }) {
+		t.Errorf("FixAll(not-indexed) fixed other kinds too: %+v", d.Issues)
+	}
+	if n, err := s.FixAll(id, ""); err != nil || n == 0 {
+		t.Fatalf("FixAll = %d, %v", n, err)
 	}
 	d, _ = s.Detail(id)
 	for _, is := range d.Issues {
@@ -517,6 +516,21 @@ func TestIssuesAndFixes(t *testing.T) {
 	}
 	if got := read(t, filepath.Join(mem, "bare.md")); !strings.HasPrefix(got, "---\nname: bare\n---\n") || !strings.Contains(got, "# Just text") {
 		t.Errorf("bare: %q", got)
+	}
+}
+
+// Removing a duplicate line renumbers the next duplicate to the same line;
+// Fix All must still fix it.
+func TestFixAllAfterLinesMove(t *testing.T) {
+	s, id, mem := newTestStore(t)
+	put(t, filepath.Join(mem, "x.md"), "---\nname: x\ndescription: d\nmetadata:\n  type: user\n---\nb\n")
+	put(t, filepath.Join(mem, IndexFile), "- [A](x.md) — a\n- [B](x.md) — b\n- [C](x.md) — c\n")
+	n, err := s.FixAll(id, IssueDuplicateEntry)
+	if err != nil || n != 2 {
+		t.Fatalf("FixAll = %d, %v; want 2", n, err)
+	}
+	if got := read(t, filepath.Join(mem, IndexFile)); got != "- [A](x.md) — a\n" {
+		t.Errorf("index after fixes: %q", got)
 	}
 }
 

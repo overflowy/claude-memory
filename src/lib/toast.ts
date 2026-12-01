@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { cx } from "./util";
+// Short notes at the bottom of the window. Toasts in components/Toasts.tsx
+// shows them.
+
+import { errorMessage } from "./util";
 
 export interface Toast {
   id: number;
@@ -21,6 +23,9 @@ export function toast(text: string, kind: Toast["kind"] = "info", action?: Toast
   setTimeout(() => dismiss(t.id), kind === "error" ? 7000 : action ? 5000 : 2600);
 }
 
+/** Says what went wrong, as an error toast. */
+export const toastError = (err: unknown) => toast(errorMessage(err), "error");
+
 /** Fades a toast out, then drops it. */
 export function dismiss(id: number) {
   if (!items.some((t) => t.id === id && !t.leaving)) return;
@@ -32,30 +37,10 @@ export function dismiss(id: number) {
   }, 160);
 }
 
-export function Toasts() {
-  const [list, setList] = useState(items);
-  useEffect(() => {
-    subs.add(setList);
-    return () => void subs.delete(setList);
-  }, []);
-  return (
-    <div className="toasts" role="status" aria-live="polite">
-      {list.map((t) => (
-        <div key={t.id} className={cx("toast", t.kind === "error" && "toast-error", t.leaving && "toast-leaving")}>
-          <span>{t.text}</span>
-          {t.action && (
-            <button
-              className="toast-action"
-              onClick={() => {
-                t.action!.run();
-                dismiss(t.id);
-              }}
-            >
-              {t.action.label}
-            </button>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
+export const toasts = {
+  get: () => items,
+  subscribe(f: (t: Toast[]) => void) {
+    subs.add(f);
+    return () => void subs.delete(f);
+  },
+};

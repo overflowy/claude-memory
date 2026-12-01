@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { Project, SearchHit } from "../mygo";
-import { TYPE_LABEL, cx, plural, titleFromName } from "../lib/util";
+import { TYPE_LABEL, cx, linkName, plural, titleFromName } from "../lib/util";
 import { Icon } from "./Icon";
 
 export interface SearchResultsProps {
@@ -12,18 +12,21 @@ export interface SearchResultsProps {
   onClear: () => void;
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
+const escapeRegExp = (s: string) => s.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
 
-/** Wraps the query's words in <mark>. */
-function Highlight({ text, terms }: { text: string; terms: string[] }) {
-  if (!terms.length || !text) return <>{text}</>;
-  const re = new RegExp("(" + terms.map(escapeRe).join("|") + ")", "gi");
-  const parts = text.split(re);
+/** Wraps what match finds in <mark>; match has one capturing group. */
+function Highlight({ text, match }: { text: string; match: RegExp | null }) {
+  if (!match || !text) return <>{text}</>;
+  const parts = text.split(match);
   return <>{parts.map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : p))}</>;
 }
 
 export function SearchResults({ hits, query, projects, selected, onOpen, onClear }: SearchResultsProps) {
-  const terms = useMemo(() => query.toLowerCase().split(/\s+/).filter(Boolean), [query]);
+  // The query's words, in any case.
+  const match = useMemo(() => {
+    const terms = query.split(/\s+/).filter(Boolean).map(escapeRegExp);
+    return terms.length ? new RegExp("(" + terms.join("|") + ")", "gi") : null;
+  }, [query]);
   const groups = useMemo(() => {
     const byProject = new Map<string, SearchHit[]>();
     for (const h of hits) {
@@ -61,11 +64,11 @@ export function SearchResults({ hits, query, projects, selected, onOpen, onClear
                   <div className="memory-row-top">
                     <span className={cx("type-dot", "type-" + (h.type || "none"))} title={TYPE_LABEL[h.type] ?? h.type} />
                     <span className="memory-title">
-                      <Highlight text={h.title || titleFromName(h.name || h.file.replace(/\.md$/, ""))} terms={terms} />
+                      <Highlight text={h.title || titleFromName(linkName(h))} match={match} />
                     </span>
                   </div>
                   <div className="memory-desc">
-                    <Highlight text={h.snippet || h.description} terms={terms} />
+                    <Highlight text={h.snippet || h.description} match={match} />
                   </div>
                 </li>
               ))}

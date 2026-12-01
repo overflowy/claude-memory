@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Memories, type Issue, type ProjectDetail } from "../mygo";
-import { toast } from "../lib/toast";
-import { cx, errorMessage, plural } from "../lib/util";
+import { toast, toastError } from "../lib/toast";
+import { cx, plural } from "../lib/util";
 import { Icon } from "./Icon";
 
 const FIX_LABEL: Record<string, string> = {
@@ -42,7 +42,7 @@ export function HealthView({ detail, onChanged, onOpen, onCreate }: HealthViewPr
       await Memories.fix(pid, is);
       onChanged();
     } catch (err) {
-      toast(errorMessage(err), "error");
+      toastError(err);
     } finally {
       setBusy(null);
     }
@@ -51,11 +51,11 @@ export function HealthView({ detail, onChanged, onOpen, onCreate }: HealthViewPr
   const fixAll = async () => {
     setBusy("all");
     try {
-      const n = await Memories.fixAll(pid);
+      const n = await Memories.fixAll(pid, "");
       toast("Fixed " + n + " " + plural(n, "issue"));
       onChanged();
     } catch (err) {
-      toast(errorMessage(err), "error");
+      toastError(err);
       onChanged();
     } finally {
       setBusy(null);

@@ -115,32 +115,10 @@ func (m *Memories) SaveIndex(id, raw, baseVersion string, force bool) (memstore.
 // Fix repairs one issue.
 func (m *Memories) Fix(id string, issue memstore.Issue) error { return m.store.FixIssue(id, issue) }
 
-// FixAll repairs every fixable issue of a project, and returns how many.
-func (m *Memories) FixAll(id string) (int, error) {
-	fixed := 0
-	tried := map[string]bool{}
-	for range 500 {
-		d, err := m.store.Detail(id)
-		if err != nil {
-			return fixed, err
-		}
-		var next *memstore.Issue
-		for i, is := range d.Issues {
-			key := string(is.Kind) + "\x00" + is.File + "\x00" + fmt.Sprint(is.Line)
-			if is.Fixable && !tried[key] {
-				next, tried[key] = &d.Issues[i], true
-				break
-			}
-		}
-		if next == nil {
-			return fixed, nil
-		}
-		if err := m.store.FixIssue(id, *next); err != nil {
-			return fixed, fmt.Errorf("%s: %w", next.Message, err)
-		}
-		fixed++
-	}
-	return fixed, nil
+// FixAll repairs every fixable issue of a project, or with kind set only
+// the issues of that kind, and returns how many.
+func (m *Memories) FixAll(id string, kind memstore.IssueKind) (int, error) {
+	return m.store.FixAll(id, kind)
 }
 
 // Search finds memories containing every word of query, in one project or,

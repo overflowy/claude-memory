@@ -1,21 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Memories, type Memory, type ProjectDetail } from "../mygo";
-import { TYPES, TYPE_LABEL, cx, memoryTime, memoryTitle, menuAnchor, relativeTime, absoluteTime } from "../lib/util";
+import { TYPES, TYPE_LABEL, cx, memoryTime, memoryTitle, menuAnchor, orderMemories, relativeTime, absoluteTime, type ListSort } from "../lib/util";
 import { Icon } from "./Icon";
 import { Pending } from "./Pending";
 
-export type ListSort = "recent" | "index" | "name";
-
 const SORT_LABEL: Record<ListSort, string> = { recent: "Recently Changed", index: "Index Order", name: "Title" };
 
-/** The memories the list shows, in its order. */
-export function orderMemories(memories: Memory[], typeFilter: string, sort: ListSort): Memory[] {
-  const list = memories.filter((m) => typeFilter === "all" || (m.type || "none") === typeFilter);
-  if (sort === "recent") list.sort((a, b) => memoryTime(b).getTime() - memoryTime(a).getTime());
-  else if (sort === "name") list.sort((a, b) => memoryTitle(a).localeCompare(memoryTitle(b)));
-  else list.sort((a, b) => (a.index?.line ?? 1e9) - (b.index?.line ?? 1e9) || a.file.localeCompare(b.file));
-  return list;
-}
+const NO_MEMORIES: Memory[] = [];
 
 export interface MemoryListProps {
   detail: ProjectDetail | null;
@@ -31,7 +22,7 @@ export interface MemoryListProps {
 
 export function MemoryList(props: MemoryListProps) {
   const { detail, selected, typeFilter, sort } = props;
-  const memories = detail?.memories ?? [];
+  const memories = detail?.memories ?? NO_MEMORIES;
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: memories.length };
@@ -72,7 +63,7 @@ export function MemoryList(props: MemoryListProps) {
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(row);
-  return () => ro.disconnect();
+    return () => ro.disconnect();
   }, [chipKey]);
 
   const chip = (t: string, short: boolean) => (

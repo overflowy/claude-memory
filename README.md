@@ -69,9 +69,12 @@ The code is split in three parts:
 go test -race ./...
 MEMSTORE_REAL=1 go test ./internal/memstore -run Real -v
 bun run typecheck
+bun run doctor
 ```
 
 The second command reads your real `~/.claude` without writing to it. It edits copies of every memory in a temporary directory and checks that edits stay surgical.
+
+`bun run doctor` runs [React Doctor](https://react.doctor) on all of `src/` and fails on any finding, warnings included. Its settings are in `doctor.config.json`. Where a finding is wrong, a `react-doctor-disable-next-line` comment turns it off for that line, with the reason next to it.
 
 To drive the running app from a script, build with the `e2e` tag, which links MyGo's automation plugin. Release builds leave it out. Point the app at a copy of your data first:
 

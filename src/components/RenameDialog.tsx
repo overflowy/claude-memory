@@ -34,6 +34,7 @@ export function RenameDialog({
             await onRename(name);
           } catch (err) {
             setError(errorMessage(err));
+          } finally {
             setBusy(false);
           }
         }}

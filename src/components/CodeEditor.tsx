@@ -4,7 +4,13 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
 import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
+// CodeMirror loads with the app on purpose. Measured in this app's WebKit,
+// it adds about 25 ms to launch, read from the app bundle on disk. Loading
+// it lazily would move that wait to the first memory opened, behind a
+// Suspense fallback that React throttles, so the editor would flash empty.
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import
 import { Compartment, EditorState, RangeSetBuilder, type Extension, type StateEffect } from "@codemirror/state";
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import
 import {
   Decoration,
   type DecorationSet,
@@ -18,7 +24,7 @@ import {
   placeholder as placeholderExt,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef } from "react";
 
 export interface LineMark {
   line: number;
@@ -177,24 +183,30 @@ function cutDecorations(line: number | undefined, label: string, marks: LineMark
 export function CodeEditor(props: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  const latest = useRef(props);
-  latest.current = props;
-  const targets = useRef(new Set<string>());
-  targets.current = new Set(props.linkTargets ?? []);
   const comps = useRef({ readOnly: new Compartment(), deco: new Compartment(), placeholder: new Compartment() });
   // What the editor reported through onChange lately. A render can bring
   // one of them back after the user typed on: that is not a change from
   // outside, and must not replace what they typed since.
   const emitted = useRef<string[]>([]);
 
+  // The same names in a new array are the same targets.
+  const targetKey = (props.linkTargets ?? []).join("\n");
+  const targets = useMemo(() => new Set(targetKey ? targetKey.split("\n") : []), [targetKey]);
+
+  // CodeMirror calls back into these whenever it needs them, and they
+  // read the props of the last render.
+  const linkTargets = useEffectEvent(() => targets);
+  const changed = useEffectEvent((text: string) => props.onChange?.(text));
+  const followLink = useEffectEvent((name: string) => props.onFollowLink?.(name));
+  const rememberScroll = useEffectEvent((v: EditorView) => {
+    if (props.scrollKey) scrollSnapshots.set(props.scrollKey, v.scrollSnapshot());
+  });
+
   // The editor is made once and its state replaced per document.
   useEffect(() => {
     const v = new EditorView({ parent: host.current! });
     view.current = v;
-    const remember = () => {
-      const key = latest.current.scrollKey;
-      if (key) scrollSnapshots.set(key, v.scrollSnapshot());
-    };
+    const remember = () => rememberScroll(v);
     v.scrollDOM.addEventListener("scroll", remember, { passive: true });
     return () => {
       v.scrollDOM.removeEventListener("scroll", remember);
@@ -203,13 +215,11 @@ export function CodeEditor(props: CodeEditorProps) {
     };
   }, []);
 
-  useEffect(() => {
-    const v = view.current!;
-    const p = latest.current;
+  const open = useEffectEvent((v: EditorView) => {
     const complete = (ctx: CompletionContext) => {
       const m = ctx.matchBefore(/\[\[[^\[\]|\n]*/);
       if (!m) return null;
-      const names = [...targets.current].sort();
+      const names = [...linkTargets()].sort();
       return {
         from: m.from + 2,
         options: names.map((n) => ({ label: n, apply: (view: EditorView, _c: unknown, from: number, to: number) => {
@@ -221,7 +231,7 @@ export function CodeEditor(props: CodeEditorProps) {
       };
     };
     const state = EditorState.create({
-      doc: p.value,
+      doc: props.value,
       extensions: [
         history(),
         drawSelection(),
@@ -237,23 +247,23 @@ export function CodeEditor(props: CodeEditorProps) {
         syntaxHighlighting(highlight),
         EditorView.lineWrapping,
         theme,
-        wikiLinks(() => targets.current),
-        comps.current.readOnly.of([EditorState.readOnly.of(!!p.readOnly), EditorView.editable.of(!p.readOnly)]),
-        comps.current.placeholder.of(p.placeholder ? placeholderExt(p.placeholder) : []),
-        comps.current.deco.of(cutDecorations(p.cutAfterLine, p.cutLabel ?? "", p.lineMarks ?? [])),
-        EditorView.contentAttributes.of({ "aria-label": p.ariaLabel ?? "Editor", spellcheck: "true", autocorrect: "off", autocapitalize: "sentences" }),
+        wikiLinks(linkTargets),
+        comps.current.readOnly.of([EditorState.readOnly.of(!!props.readOnly), EditorView.editable.of(!props.readOnly)]),
+        comps.current.placeholder.of(props.placeholder ? placeholderExt(props.placeholder) : []),
+        comps.current.deco.of(cutDecorations(props.cutAfterLine, props.cutLabel ?? "", props.lineMarks ?? [])),
+        EditorView.contentAttributes.of({ "aria-label": props.ariaLabel ?? "Editor", spellcheck: "true", autocorrect: "off", autocapitalize: "sentences" }),
         EditorView.updateListener.of((u) => {
           if (!u.docChanged) return;
           const text = u.state.doc.toString();
           emitted.current = [...emitted.current.slice(-31), text];
-          latest.current.onChange?.(text);
+          changed(text);
         }),
         EditorView.domEventHandlers({
           mousedown: (e) => {
             const el = (e.target as HTMLElement).closest<HTMLElement>("[data-link]");
             if (el && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
-              latest.current.onFollowLink?.(el.dataset.link!);
+              followLink(el.dataset.link!);
               return true;
             }
             return false;
@@ -264,11 +274,11 @@ export function CodeEditor(props: CodeEditorProps) {
     emitted.current = [];
     v.setState(state);
     // CodeMirror applies a snapshot once it has measured its lines.
-    const snap = p.scrollKey ? scrollSnapshots.get(p.scrollKey) : undefined;
+    const snap = props.scrollKey ? scrollSnapshots.get(props.scrollKey) : undefined;
     if (snap) v.dispatch({ effects: snap });
-    if (p.autoFocus) requestAnimationFrame(() => v.focus());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.docKey]);
+    if (props.autoFocus) requestAnimationFrame(() => v.focus());
+  });
+  useEffect(() => open(view.current!), [props.docKey]);
 
   // A value from outside replaces the part of the document that differs,
   // so the scroll position and the cursor stay where they can.
@@ -290,6 +300,8 @@ export function CodeEditor(props: CodeEditorProps) {
     });
   }, [props.value]);
 
+  // Props that change apply to the open document. New link targets restyle
+  // the links too, as rebuilding the decorations makes them rebuild.
   useEffect(() => {
     view.current?.dispatch({
       effects: [
@@ -298,23 +310,19 @@ export function CodeEditor(props: CodeEditorProps) {
         comps.current.deco.reconfigure(cutDecorations(props.cutAfterLine, props.cutLabel ?? "", props.lineMarks ?? [])),
       ],
     });
-  }, [props.readOnly, props.placeholder, props.cutAfterLine, props.cutLabel, props.lineMarks]);
+  }, [props.readOnly, props.placeholder, props.cutAfterLine, props.cutLabel, props.lineMarks, targets]);
 
-  useEffect(() => {
+  const revealLine = useEffectEvent(() => {
     const v = view.current;
     if (!v || !props.reveal) return;
-    const n = Math.max(1, Math.min(v.state.doc.lines, props.reveal.line));
-    const line = v.state.doc.line(n);
+    const line = v.state.doc.line(Math.max(1, Math.min(v.state.doc.lines, props.reveal.line)));
     v.dispatch({ selection: { anchor: line.from, head: line.to }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
     v.focus();
-  }, [props.reveal?.seq]);
-
-  // New link targets restyle the links.
-  const targetKey = (props.linkTargets ?? []).join("\n");
+  });
+  const revealSeq = props.reveal?.seq;
   useEffect(() => {
-    view.current?.dispatch({ effects: comps.current.deco.reconfigure(cutDecorations(latest.current.cutAfterLine, latest.current.cutLabel ?? "", latest.current.lineMarks ?? [])) });
-  }, [targetKey]);
+    if (revealSeq !== undefined) revealLine();
+  }, [revealSeq]);
 
   return <div ref={host} className={"code-editor " + (props.className ?? "")} />;
 }
-

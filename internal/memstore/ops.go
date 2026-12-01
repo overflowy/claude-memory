@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -459,6 +460,53 @@ func (s *Store) SaveIndex(id, raw, baseVersion string, force bool) (Index, error
 		return Index{}, err
 	}
 	return readIndex(dir), nil
+}
+
+// FixAll repairs every fixable issue of a project, or with kind set only
+// the issues of that kind, and returns how many. It rescans after each fix,
+// since one fix can settle or move others, and tries each issue once.
+func (s *Store) FixAll(id string, kind IssueKind) (int, error) {
+	fixed := 0
+	// Fixes that settled nothing, so they are not tried again. A fix that
+	// settles its issue can move the others: removing a line of MEMORY.md
+	// renumbers the lines after it.
+	tried := map[string]bool{}
+	last, lastLeft := "", 0
+	for range 500 {
+		d, err := s.Detail(id)
+		if err != nil {
+			return fixed, err
+		}
+		var left []*Issue
+		for i, is := range d.Issues {
+			if is.Fixable && (kind == "" || is.Kind == kind) {
+				left = append(left, &d.Issues[i])
+			}
+		}
+		if last != "" && len(left) >= lastLeft {
+			tried[last] = true
+		}
+		var next *Issue
+		for _, is := range left {
+			if !tried[issueKey(*is)] {
+				next = is
+				break
+			}
+		}
+		if next == nil {
+			return fixed, nil
+		}
+		if err := s.FixIssue(id, *next); err != nil {
+			return fixed, fmt.Errorf("%s: %w", next.Message, err)
+		}
+		fixed++
+		last, lastLeft = issueKey(*next), len(left)
+	}
+	return fixed, nil
+}
+
+func issueKey(is Issue) string {
+	return string(is.Kind) + "\x00" + is.File + "\x00" + strconv.Itoa(is.Line)
 }
 
 // FixIssue repairs an issue that Check found fixable.

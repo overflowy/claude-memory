@@ -1,45 +1,5 @@
-import DOMPurify from "dompurify";
-import { Marked } from "marked";
-import { useMemo } from "react";
-
-const marked = new Marked({ gfm: true, breaks: false });
-// For files where [[name]] means nothing, as CLAUDE.md.
-const plain = new Marked({ gfm: true, breaks: false });
-
-const escapeHTML = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
-// [[name]] and [[name|label]] become links the preview follows. Code spans
-// and blocks keep them as text.
-marked.use({
-  extensions: [
-    {
-      name: "wikilink",
-      level: "inline",
-      start: (src: string) => src.indexOf("[["),
-      tokenizer(src: string) {
-        const m = /^\[\[([^\[\]|\n]+?)(?:\|([^\[\]\n]*))?\]\]/.exec(src);
-        if (!m) return undefined;
-        return { type: "wikilink", raw: m[0], name: m[1]!.trim(), label: (m[2] ?? m[1]!).trim() };
-      },
-      renderer(token) {
-        const tok = token as unknown as { name: string; label: string };
-        return '<a class="wikilink" href="#" data-link="' + escapeHTML(tok.name) + '">' + escapeHTML(tok.label) + "</a>";
-      },
-    },
-  ],
-});
-
-DOMPurify.addHook("afterSanitizeAttributes", (node) => {
-  if (node.tagName === "A" && !node.hasAttribute("data-link")) {
-    node.setAttribute("target", "_blank");
-    node.setAttribute("rel", "noopener noreferrer");
-  }
-});
-
-export function renderMarkdown(src: string, wikilinks = true): string {
-  const html = (wikilinks ? marked : plain).parse(src, { async: false }) as string;
-  return DOMPurify.sanitize(html, { ADD_ATTR: ["data-link", "target"], FORBID_TAGS: ["style", "form", "input"] });
-}
+import { useMemo, type ReactNode, type Ref } from "react";
+import { renderMarkdown } from "../lib/markdown";
 
 /** What a relative link, such as file.md, does: open opens it, and a link without one shows as missing or as plain text. */
 export interface LinkTarget {
@@ -55,22 +15,27 @@ export interface MarkdownProps {
   onLink?: (name: string) => void;
   /** Resolves relative links. Without it they keep the default, which opens nothing. */
   resolveHref?: (href: string) => LinkTarget | null;
-  className?: string;
+  /** Shown instead when source is blank. */
+  empty?: string;
 }
 
 // Links with a scheme (https:, mailto:), protocol-relative ones and anchors.
 const absolute = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i;
 
-export function Markdown({ source, knownLinks, onLink, resolveHref, className }: MarkdownProps) {
+export function Markdown({ source, knownLinks, onLink, resolveHref, empty }: MarkdownProps) {
   const wikilinks = !!onLink;
   const html = useMemo(() => renderMarkdown(source, wikilinks), [source, wikilinks]);
   const relative = (a: HTMLAnchorElement) => {
     const href = a.getAttribute("href");
     return href && !absolute.test(href) ? resolveHref?.(href) ?? null : null;
   };
+  if (empty && !source.trim()) return <p className="preview-empty">{empty}</p>;
   return (
+    // Only the links inside are interactive. Their clicks bubble up to this
+    // handler, and so does Enter on a focused link, which arrives as a click.
     <div
-      className={"markdown " + (className ?? "")}
+      className="markdown"
+      role="presentation"
       onClick={(e) => {
         const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a");
         if (!a) return;
@@ -102,5 +67,22 @@ export function Markdown({ source, knownLinks, onLink, resolveHref, className }:
       }}
       dangerouslySetInnerHTML={{ __html: html }}
     />
+  );
+}
+
+/**
+ * A Markdown file's body: its editor, or the rendered preview. The editor
+ * stays while the preview shows, keeping its cursor and undo history. The
+ * preview box scrolls across the whole pane, so its scrollbar sits at the
+ * pane's edge, and the text inside keeps its reading width.
+ */
+export function MarkdownBody({ ref, className, preview, editor, children }: { ref: Ref<HTMLDivElement>; className: string; preview: boolean; editor: ReactNode; children: ReactNode }) {
+  return (
+    <div className={className} ref={ref}>
+      <div className="body-layer" hidden={preview}>
+        {editor}
+      </div>
+      {preview && <div className="body-preview">{children}</div>}
+    </div>
   );
 }
