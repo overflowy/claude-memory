@@ -1667,13 +1667,15 @@ mark {
   margin: 2px 0 0;
   color: var(--fg-muted);
 }
-.health-status.ok .icon {
+/* Only the icon takes the status color. The modifiers can't be plain
+   "error" or "warn": those are utility classes that color all the text. */
+.health-status-ok > .icon {
   color: var(--ok);
 }
-.health-status.warn .icon {
+.health-status-warn > .icon {
   color: var(--warning);
 }
-.health-status.error .icon {
+.health-status-error > .icon {
   color: var(--danger);
 }
 .issue-list {
