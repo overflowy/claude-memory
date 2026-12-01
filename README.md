@@ -1,6 +1,20 @@
+<div align="center">
+
+<img src="resources/icon.png" alt="" width="112">
+
 # Claude Memory
 
 A Mac app for reading and editing Claude Code's auto memory in every project on this machine.
+
+<br>
+
+<img src="docs/screenshot.png" alt="Claude Memory showing a project's memories in a list, with one memory open in the editor" width="880">
+
+</div>
+
+<br>
+
+---
 
 Claude Code keeps a memory directory per project in `~/.claude/projects/<project>/memory/`. Each memory is a Markdown file with YAML frontmatter, and `MEMORY.md` indexes them. Claude reads the index at the start of every session and opens a memory file when its index line looks relevant. This app shows all of it in one window and lets you fix what Claude got wrong.
 
